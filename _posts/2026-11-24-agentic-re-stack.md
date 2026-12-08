@@ -84,11 +84,15 @@ Honest accounting:
 
 **What makes it work at all** is the architecture: stubs instead of pasted dumps, guards instead of good judgment, consent tiers instead of unlimited autonomy. Each of those substitutes is *also* what a well-run frontier deployment looks like. Building them against a small model just made it non-optional.
 
-## What's next: signals
+## What's next: mobile, signals, and hardware
 
-The next worker points the loop at the RF spectrum. A Linux handheld with sub-GHz and LoRa isn't just a toy, it's a programmable radio data source. The same bench topology applies — a worker exposing set-frequency / capture / read / transmit tools, transmit behind the risk gate, every capture landing in the capture store as rows the model can search and read by window.
+The mobile based workers I am fairly happy with, but I want to spend more time using them to explore mobile apps and behavior before I consider them complete. As a copilot they work well, but I have been making some upgrades to the inference server I host here at home which opens up more models and context for me to leverage.
+
+The next planned worker points the loop at the RF spectrum. A Linux handheld with sub-GHz and LoRa isn't just a toy, it's a programmable radio data source. The same bench topology applies — a worker exposing set-frequency / capture / read / transmit tools, transmit behind the risk gate, every capture landing in the capture store as rows the model can search and read by window.
 
 The five-beat loop transfers almost unchanged. Only the Verify instrument differs: instead of a Frida hook, the runtime check is a replay.
+
+For hardware, I want to continue exploring how I can use the hardware mcp in hardware RE work. It can read the UART output, reset power to the device through a USB relay, I am working on a TUI, but that's where's it's been since I was distracted by presenting at BSidesPDX this past October.
 
 ---
 
