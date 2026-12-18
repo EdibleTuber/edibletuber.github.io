@@ -10,7 +10,7 @@ A few months ago I had some time off on my calendar. I wanted to spend the time 
 
 So, with that background what I wanted to do was take it apart, get some additional info on its software stack, try for a shell, dump the firmware, do some analysis, and otherwise learn a ton while I worked to repurpose the thing as a smart garden device. I had connected to its UART once before so I knew that it was broadcasting an MQTT network, and I've always wanted to dig deeper but never seemed to have the time.
 
-##Disassembly and Initial Recon
+## Disassembly and Initial Recon
 The base station was easy to take apart. Four screws under each of the rubber feet and the case comes about into two pieces. The circuit board slides out easily and the only connection after that to the plastic case is one for an LED light.
 
 <figure class="fullwidth">
