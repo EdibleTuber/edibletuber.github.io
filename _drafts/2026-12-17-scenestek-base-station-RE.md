@@ -29,72 +29,64 @@ So, first things first I connected to the UART interface to take some notes on t
 
 ## What the boot log told me
 
-The console came up at 115200 8N1 and dumped the whole boot. U-Boot first — a Ralink U-Boot 1.1.3 on a MediaTek/Ralink MT7628 (the log calls it `7628_MP`), 575 MHz, 128 MB of DDR, and a 32 MB Winbond W25Q256FV SPI flash. U-Boot even prints a helpful "Hold on the RESET button to enter the RECOVERY mode" — I filed that away, because a built-in recovery updater is a great safety net when you're about to start poking at firmware.
+The console came up at 115200 8N1 and dumped the whole boot. U-Boot came first: a Ralink U-Boot 1.1.3 on a MediaTek/Ralink MT7628 (the log calls it `7628_MP`), 575 MHz, 128 MB of DDR, and a 32 MB Winbond W25Q256FV SPI flash. U-Boot also prints "Hold on the RESET button to enter the RECOVERY mode". I noted that a firmware recovery mode was available.
 
-Then the kernel: Linux 3.10.14, stamped `SCENESTEK LINUX BUILD 1090`. Old, but that's normal for this class of SoC. The interesting part is what happens once the kernel is up: nothing asks me to log in. There's no getty, no login prompt. Instead init launches the vendor application `/usr/sbin/autorun` straight onto the serial console, and as far as the console is concerned that program *is* the whole userspace.
+Then the kernel: Linux 3.10.14, stamped `SCENESTEK LINUX BUILD 1090`. Old, but normal for this class of SoC. It boot straight into its program loop, returning no initial login menu.
 
-Watching `autorun` run is basically the product's entire reason for existing, narrated in real time. It brings up the sub-GHz radio and starts an access point (`hostapd`, ssid `STK_190039`, `10.10.10.1/24`), queries a secure element (an RJGT102, which reports a device type of `SCCF`), and then starts an AWS S3 client and an MQTT client pointed at `mqtt.scenestek.com:443` over TLS with client certificates.
+`autorun` is where the whole product lives. It brings up the sub-GHz radio and starts an access point (`hostapd`, ssid `STK_190039`, `10.10.10.1/24`), queries a secure element (an RJGT102, which reports a device type of `SCCF`), and then starts an AWS S3 client and an MQTT client pointed at `mqtt.scenestek.com:443` over TLS with client certificates.
 
-And then it fails. The company is gone, so that hostname goes nowhere, and `autorun` just loops forever retrying — `mqtt:: Connection refused`, over and over. That loop *is* the device right now: a little computer that boots perfectly and then spends its whole life trying to phone a home that no longer exists.
+Then it fails. The company is gone, so that hostname resolves to nothing, and `autorun` loops on the retry: `mqtt:: Connection refused`, over and over. So right now the device boots fine and then does nothing but try to reach a server that isn't there.
 
-One note on those logs: the boot output also included live-looking secrets — an AWS access key and secret, MQTT credentials, and the client TLS certs. I'm not reproducing any of that here, and I'm not going to point it at the vendor's abandoned cloud either. The whole plan is to replace that cloud, so the credentials are irrelevant anyway — but it's a good reminder that a serial console will happily read you every secret baked into a device.
+One note on those logs. The boot output also included live-looking secrets: an AWS access key and secret, MQTT credentials, and the client TLS certs. The company is out of business so there isn't anyone to report this to, and the device is useless to me unless I repurpose it.
 
 ## Two radios, and which one the cameras actually use
 
-I'd always assumed that second antenna was "the MQTT one," but the boot log set me straight. There are two completely separate radios on this board. One is the 2.4 GHz WiFi built into the MT7628, standard stuff. The other is a sub-GHz HaLow (802.11ah) radio — a proprietary HUGE-IC "hgic" module sitting on the SDIO bus, with its own binary driver (`hgics.ko` and friends, version 1.2.0-8012, built against this exact 3.10.14 kernel).
+There are two separate radios on this board. One is the 2.4 GHz WiFi built into the MT7628. The other is a sub-GHz HaLow (802.11ah) radio: a proprietary HUGE-IC "hgic" module on the SDIO bus, with its own binary driver (`hgics.ko` and friends, version 1.2.0-8012, built against this 3.10.14 kernel).
 
-That HaLow radio is the actual link to the cameras. The base station runs as the HaLow AP and each camera associates to it down around 900 MHz, where range and wall penetration are a lot better than 2.4 GHz. MQTT isn't a radio at all — it's just the application protocol running over IP on top of whatever link is up. So my starting mental model was wrong in a useful way: the antennas are WiFi and HaLow, and MQTT rides on top.
+That HaLow radio is the link to the cameras. The base station is the HaLow AP, and each camera associates to it down around 900 MHz, where range and wall penetration beat 2.4 GHz. MQTT isn't a radio; it's the application protocol running over IP on top of the HaLow link.
 
 I cracked one of the cameras open too, since I've got a couple of them.
 
 <figure>
   <img src="{{ '/assets/IMG_8148.jpg' | relative_url }}" alt="A disassembled Scenestek camera showing the lens and sensor module, the SCENES_ONE circuit board, and a cylindrical battery." />
-  <figcaption>One of the cameras, opened up — its own little board (<code>SCENES_ONE</code>), a sensor/lens module, and a battery. It's a separate HaLow client; I haven't enumerated it properly yet.</figcaption>
+  <figcaption>One of the cameras, opened up. Its own little board (<code>SCENES_ONE</code>), a sensor/lens module, and a battery. It's a separate HaLow client, which I haven't enumerated properly yet.</figcaption>
 </figure>
-
-Hold onto that binary-driver detail. It decides the whole approach later.
 
 ## The boot loop that turned out to be a power problem
 
-Before any of the firmware work, I spent an embarrassing amount of time convinced I'd bricked something. The board kept looping during boot, and my instinct was that it was a software fault — a bad partition, a corrupt image, something I'd touched.
+The board kept looping during boot. My first guess was software: a bad partition, or a corrupt image from something I'd touched.
 
-It wasn't. It was browning out. The SoC was dropping below its voltage threshold partway through decompressing the kernel, right where current draw spikes, and resetting. The tell was that the loop always happened at the *same* point in the boot, not the random place a software bug would land.
+It wasn't. It was browning out. The loop always hit the same point in the boot, during kernel decompression, which is where current draw spikes. A software bug would tend to fail in a more random spot, so the consistency pointed at power.
 
-The fix is the part I'll remember longest. Giving it *more* current headroom on the bench supply made things worse. Setting a *lower* limit — around 0.75 A — got it to boot further and then boot reliably. The current limit was acting as a soft-start, clamping the inrush and letting the power sequencing settle instead of letting the board slam its rails and trip itself. It's held at 0.75 A through full HaLow transmit ever since. So: when a cheap device with touchy power acts weird, don't just crank the amps.
+Giving it more current headroom on the bench supply made it worse. A lower limit, around 0.75A, got it to boot reliably. The limit acts as a soft-start: it clamps the inrush and lets the power sequencing settle instead of letting the board slam its rails and reset. It's held at 0.75A through full HaLow transmit since.
 
 ## Dumping the firmware
 
 With it booting reliably, I moved on to pulling the flash.
 
 <figure>
-  <img src="{{ '/assets/IMG_8165.jpg' | relative_url }}" alt="The base station board on a workbench with oscilloscope probes on the power rails and a Tigard debugger wired to the flash chip for dumping." />
-  <figcaption>Pulling the 32 MB SPI flash — scope probes on the rails to watch for brownouts, and a Tigard doing the reads.</figcaption>
+  <img src="{{ '/assets/IMG_8165.jpg' | relative_url }}" alt="The base station board on a workbench with pogo probes held on the flash chip and a Tigard debugger wired in to dump the firmware." />
+  <figcaption>Grounding a pin on the MT7628 to halt its CPU, then pulling the flash through the Tigard with pogo probes.</figcaption>
 </figure>
 
-The first lesson here was about trusting your reads. My early dumps came back as 1 MB files that looked plausible but were actually truncated garbage from a misidentified chip ID — the reader had guessed the wrong part. The tell was that reading under two different chip profiles gave two different sizes. Once I had the right chip pinned down (a W25Q256FV, JEDEC `ef 40 19`), I read it four times across two profiles and all four came back byte-for-byte identical. *That's* the golden image — the one I keep read-only as my bare-metal restore point. If I ever truly brick it, a chip clip and that file put it back.
+My first dump was of the wrong chip (I think the RAM), so it was useless. To read the flash I grounded one of the MT7628's pins to stop its CPU, then pulled the firmware off through the Tigard with pogo probes. That gave me a clean dump of the W25Q256FV (JEDEC `ef 40 19`). I read it more than once and the images matched. That one is the golden image, kept read-only as my bare-metal restore point. If I ever brick the board, I'll be able to re-flash the firmware.
 
 With a dump I trusted, I carved it into its partitions:
 
-- **Bootloader** (192 KB) — U-Boot.
-- **Factory** (64 KB) — calibration / factory data.
+- **Bootloader** (192 KB): U-Boot.
+- **Factory** (64 KB): calibration / factory data.
 - **Config** (64 KB).
-- **Firmware1 / Firmware2** (12 MB each) — an A/B dual-slot layout, each holding an LZMA-compressed kernel and a compressed rootfs.
-- **Data1 / Data2** (3 MB each) — JFFS2 filesystems, where the `Scene*.cfg` device/schedule/detection-zone configs live.
+- **Firmware1 / Firmware2** (12 MB each): an A/B dual-slot layout, each holding an LZMA-compressed kernel and a compressed rootfs.
+- **Data1 / Data2** (3 MB each): JFFS2 filesystems, where the `Scene*.cfg` device/schedule/detection-zone configs live.
 
-The A/B slot layout is a nice confirmation of the recovery updater U-Boot hinted at: the device is *built* to be reflashed safely, one slot at a time. I loaded the firmware into Ghidra and started reading, which is a rabbit hole for its own post.
+The A/B dual-slot layout matches the recovery updater U-Boot mentioned: the device is built to be reflashed one slot at a time. I loaded the firmware into Ghidra and started reading; that's a rabbit hole for its own post.
 
 ## The plan from here
 
-Here's where that binary HaLow driver comes back around — in a good way, because it decides everything. The obvious move with an MT7628 is to throw OpenWrt on it and call it a day. But OpenWrt means a newer kernel, and the HaLow driver is a closed-source binary module pinned to this 3.10.14 build. A new kernel means no HaLow, and no HaLow means no cameras. The entire value of this box is that radio.
+One option with an MT7628 is to flash it with OpenWrt, but OpenWrt means a newer kernel, and the HaLow driver is a closed-source binary module pinned to this 3.10.14 build.
 
-So the plan is the opposite of a flash-and-replace: **keep the vendor kernel and rootfs, and replace only userspace.** Concretely —
+So I'm keeping the vendor kernel and rootfs and only changing userspace. I wanted a live shell to do that, but I tried hard to interrupt U-Boot at boot and couldn't break in.
 
-1. Interrupt U-Boot at boot and append `init=/bin/sh` to the kernel `bootargs` to drop into a root shell. I do this *without* `saveenv`, so it's a one-boot change and fully reversible — power-cycle and the device is exactly as it was.
-2. From that shell, read `autorun` and `/etc` to find where the cloud MQTT and S3 clients get started, and neuter the part that phones `mqtt.scenestek.com`.
-3. Point the MQTT client at a local broker instead — Mosquitto, feeding Home Assistant. Pointing MQTT at a broker I control turns this from dead e-waste into a perfectly good local HaLow-to-MQTT gateway.
-4. Keep the HaLow AP up the whole time so the cameras — and eventually other sub-GHz garden sensors — stay connected.
-5. Later, add a persistent getty or dropbear so I have a real shell without the U-Boot dance every time.
+The plan now is to edit a copy of the firmware dump to either point it at my own endpoint, return me a shell, or both, then reflash it. The HTTP recovery updater (hold RESET at boot) can reflash firmware and U-Boot.
 
-And the safety net stays in place throughout: the HTTP recovery updater (hold RESET at boot) can reflash both firmware and U-Boot, and worst case the golden image plus a chip clip is a guaranteed restore.
-
-That's as far as I've gotten — booting reliably, a full firmware dump in hand, the software stack understood, and a reversible path to a shell mapped out. The actual userspace surgery is the next session. For a "learn a ton about hardware hacking" project it's already paid for itself: a brownout lesson I won't forget, a flash-dump workflow I trust, and a dead product that's about to become the most interesting node in my garden.
+That's where it stands: it boots reliably, I have a full firmware dump, and the software stack is understood. Editing and reflashing the dump is next.
