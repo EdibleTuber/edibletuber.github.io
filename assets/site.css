@@ -25,3 +25,11 @@
 }
 .post-nav .next { margin-left: auto; text-align: right; }
 @media (max-width: 760px) { .post-nav { flex-direction: column; gap: 0.75rem; } .post-nav .next { margin-left: 0; text-align: left; } }
+
+/* Figure captions sit in the right margin beside the image, like sidenotes,
+   instead of floating inside the figure and pushing into the following text. */
+figure { position: relative; }
+figure figcaption { position: absolute; top: 0; left: 110%; width: 50%; max-width: none; float: none; margin: 0; }
+@media (max-width: 760px) {
+  figure figcaption { position: static; width: auto; margin-top: 0.5rem; }
+}
