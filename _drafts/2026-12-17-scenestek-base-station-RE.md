@@ -14,14 +14,14 @@ So, with that background what I wanted to do was take it apart, get some additio
 The base station was easy to take apart. Four screws under each of the rubber feet and the case comes apart into two pieces. The circuit board slides out easily and the only connection after that to the plastic case is one for an LED light.
 
 <figure>
-  <img src="{{ '/assets/IMG_8149.jpg' | relative_url }}" alt="The Scenestek base station circuit board out of its case, with two stubby antennas attached and a soldered debug header in the lower-left corner." />
+  <img src="{{ '/assets/scenestek-re/scenestek_basestation_disassembly_1.jpg' | relative_url }}" alt="The Scenestek base station circuit board out of its case, with two stubby antennas attached and a soldered debug header in the lower-left corner." />
   <figcaption>The board out of its case. Two antennas up top and the debug header I'd soldered into the lower-left corner on a previous teardown.</figcaption>
 </figure>
 
 There are two antennas, one for the 2.4 GHz WiFi and the other for the sub-GHz radio the cameras actually talk over (more on that below), and in the lower left hand corner is the UART and SPI debugging interface pins. The pin pads were empty through hole originally but are clearly labelled, and when I took it apart the first time I had soldered pins into place so I could connect a UART to USB bridge to read from the UART console. There's a USB and Ethernet port next to the debugging pins, and a 12v barrel jack which covers the other ports.
 
 <figure>
-  <img src="{{ '/assets/IMG_8150.jpg' | relative_url }}" alt="Close-up of the base station board showing the Hi-Link HLK-7688A module, a smaller shielded radio can, two SMA antenna connectors, and silkscreened debug pads labelled GND DO CLK CS0 DI VCC and RX TX 3.3V." />
+  <img src="{{ '/assets/scenestek-re/scenestek_basestation_disassembly_2.jpg' | relative_url }}" alt="Close-up of the base station board showing the Hi-Link HLK-7688A module, a smaller shielded radio can, two SMA antenna connectors, and silkscreened debug pads labelled GND DO CLK CS0 DI VCC and RX TX 3.3V." />
   <figcaption>Nicely labelled. The debug pads on the right edge are SPI (<code>GND/DO/CLK/CS0/DI/VCC</code>) and UART (<code>RX/TX/3.3V</code>). The big shielded can is the Hi-Link <strong>HLK-7688A</strong> (the MT7628 module); the smaller can lower-left is the sub-GHz radio.</figcaption>
 </figure>
 
@@ -48,7 +48,7 @@ That HaLow radio is the link to the cameras. The base station is the HaLow AP, a
 I cracked one of the cameras open too, since I've got a couple of them.
 
 <figure>
-  <img src="{{ '/assets/IMG_8148.jpg' | relative_url }}" alt="A disassembled Scenestek camera showing the lens and sensor module, the SCENES_ONE circuit board, and a cylindrical battery." />
+  <img src="{{ '/assets/scenestek-re/scenestek_camera_disassembly_complete.jpg' | relative_url }}" alt="A disassembled Scenestek camera showing the lens and sensor module, the SCENES_ONE circuit board, and a cylindrical battery." />
   <figcaption>One of the cameras, opened up. Its own little board (<code>SCENES_ONE</code>), a sensor/lens module, and a battery. It's a separate HaLow client, which I haven't enumerated properly yet.</figcaption>
 </figure>
 
@@ -65,11 +65,18 @@ Giving it more current headroom on the bench supply made it worse. A lower limit
 With it booting reliably, I moved on to pulling the flash.
 
 <figure>
-  <img src="{{ '/assets/IMG_8165.jpg' | relative_url }}" alt="The base station board on a workbench with pogo probes held on the flash chip and a Tigard debugger wired in to dump the firmware." />
-  <figcaption>Grounding a pin on the MT7628 to halt its CPU, then pulling the flash through the Tigard with pogo probes.</figcaption>
+  <img src="{{ '/assets/scenestek-re/scenestek_basestation_wrong_chip.jpg' | relative_url }}" alt="Test hook clips on all eight legs of a small chip on the base station's carrier board, wired out to a debugger." />
+  <figcaption>The first attempt, clipped onto the wrong chip.</figcaption>
 </figure>
 
-My first dump was of the wrong chip (I think the RAM), so it was useless. To read the flash I grounded one of the MT7628's pins to stop its CPU, then pulled the firmware off through the Tigard with pogo probes. That gave me a clean dump of the W25Q256FV (JEDEC `ef 40 19`). I read it more than once and the images matched. That one is the golden image, kept read-only as my bare-metal restore point. If I ever brick the board, I'll be able to re-flash the firmware.
+My first dump was of a completely different chip on the carrier board, so it was useless.
+
+<figure>
+  <img src="{{ '/assets/scenestek-re/scenestek_basestation_firmware_dumping.jpg' | relative_url }}" alt="The base station board on a workbench with pogo probes held on the flash chip and a Tigard debugger wired in to dump the firmware." />
+  <figcaption>Grounding SPI_CS0, then pulling the firmware through the Tigard with pogo probes.</figcaption>
+</figure>
+
+To read the flash I grounded SPI_CS0, using the pinout in the HLK-7688A's FCC user manual, which stopped the CPU. Then I pulled the firmware through the Tigard with pogo probes. That gave me a clean dump of the W25Q256FV (JEDEC `ef 40 19`). I read it more than once and the images matched. That one is the golden image, kept read-only as my bare-metal restore point. If I ever brick the board, I'll be able to re-flash the firmware.
 
 With a dump I trusted, I carved it into its partitions:
 
