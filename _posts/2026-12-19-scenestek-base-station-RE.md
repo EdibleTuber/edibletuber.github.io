@@ -1,8 +1,8 @@
 ---
 layout: post
 title: "Repurposing Dead Tech: Resurrecting a camera base station for a smart garden project"
-date: 2026-12-17 20:00:00 -0800
-categories: agents reverse-engineering hardware-hacking
+date: 2026-12-19 12:00:00 -0800
+categories: reverse-engineering hardware-hacking
 description: Taking apart a dead Scenestek camera base station, reading its software stack over UART, dumping the firmware, and planning to repurpose it as a local HaLow-to-MQTT garden gateway.
 ---
 
